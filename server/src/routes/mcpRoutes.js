@@ -25,6 +25,7 @@ const fields = {
   minutes: { type: ['number', 'null'], description: 'Planned duration in minutes' },
   distance: { type: ['string', 'null'], description: 'Planned distance with a unit, such as 10km or 2500m' },
   notes: { type: ['string', 'null'], maxLength: 5000 },
+  time: { type: ['string', 'null'], description: 'Planned start time, 24-hour HH:MM' },
 };
 
 const TOOLS = [
@@ -112,7 +113,17 @@ function slim(w) {
     actualSeconds: w.actual_duration_seconds ?? w.actualDurationSeconds ?? null,
     distance: d.distance || null,
     plannedDistance: d.plannedDistance || null,
+    time: d.startTime || null,
+    startAt: d.startAt || null,
+    elapsedSeconds: d.elapsedSeconds || null,
   };
+}
+
+function needTime(value) {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    throw new ToolError('time must look like 07:30 or 18:00');
+  }
+  return value;
 }
 
 function plannedSeconds(minutes) {
@@ -156,7 +167,10 @@ const handlers = {
         scheduledDate: needDate(a.date, 'date'),
         notes: a.notes || null,
         plannedDurationSeconds: a.minutes == null ? null : plannedSeconds(a.minutes),
-        details: a.distance ? { distance: String(a.distance).trim().slice(0, 20) } : {},
+        details: {
+          ...(a.distance ? { distance: String(a.distance).trim().slice(0, 20) } : {}),
+          ...(a.time ? { startTime: needTime(a.time) } : {}),
+        },
       },
     });
     return { workout: slim(data.workout) };
@@ -173,15 +187,20 @@ const handlers = {
     if (a.date !== undefined) body.scheduledDate = needDate(a.date, 'date');
     if (a.notes !== undefined) body.notes = a.notes || null;
     if (a.minutes !== undefined) body.plannedDurationSeconds = plannedSeconds(a.minutes);
-    if (a.distance !== undefined) {
-      const row = await pool.query('SELECT details, is_completed FROM workouts WHERE id = $1 AND user_id = $2', [id, userId]);
+    if (a.distance !== undefined || a.time !== undefined) {
+      const row = await pool.query('SELECT details, is_completed, strava_activity_id FROM workouts WHERE id = $1 AND user_id = $2', [id, userId]);
       if (!row.rows[0]) throw new ToolError('Workout not found');
       const details = { ...row.rows[0].details };
       // Once a workout is done, details.distance is what actually happened,
       // so a plan edit goes to plannedDistance instead.
       const key = row.rows[0].is_completed && a.done !== false ? 'plannedDistance' : 'distance';
       if (a.distance) details[key] = String(a.distance).trim().slice(0, 20);
-      else delete details[key];
+      else if (a.distance !== undefined) delete details[key];
+      if (a.time !== undefined) {
+        if (row.rows[0].strava_activity_id) throw new ToolError('Strava sets the time of this workout');
+        if (a.time) details.startTime = needTime(a.time);
+        else delete details.startTime;
+      }
       body.details = details;
     }
     if (a.done === false) body.isCompleted = false;

@@ -13,6 +13,7 @@ import {
   isRestSport,
   formatDurationSeconds,
   formatDistanceLabel,
+  formatStartTime,
   weekdayLabels,
 } from '../dateUtils.js';
 import { useAuth, useSportMeta } from '../context/AuthContext.jsx';
@@ -413,6 +414,7 @@ function WorkoutRow({ workout, onToggle, isDragSource, dragHandlers }) {
   const rest = isRestSport(workout.sport);
   const meta = sportMeta(workout.sport);
   const label = workout.details?.activityType || meta.label;
+  const time = formatStartTime(workout.details?.startTime);
   const duration = formatDurationSeconds(workout.actualDurationSeconds ?? workout.plannedDurationSeconds);
   const distance = formatDistanceLabel(workout.sport, workout.details?.distance);
 
@@ -427,6 +429,7 @@ function WorkoutRow({ workout, onToggle, isDragSource, dragHandlers }) {
         <span className="workout-row-title">{rest && workout.title === 'Rest' ? 'Rest day' : workout.title}</span>
         {!rest && (
           <span className="workout-row-meta">
+            {time ? `${time} · ` : ''}
             {label}
             {duration ? ` · ${duration}` : ''}
             {distance ? ` · ${distance}` : ''}

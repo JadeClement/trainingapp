@@ -95,6 +95,12 @@ export function getMonthGridDays(anchorDate, weekStartsOn = 'monday') {
   return days;
 }
 
+// details.startTime is a 24-hour clock time ("14:05").
+export function formatStartTime(time) {
+  if (!/^\d{2}:\d{2}$/.test(time || '')) return null;
+  return new Date(`2000-01-01T${time}:00`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 export function formatDurationSeconds(seconds) {
   if (seconds === null || seconds === undefined) return null;
   const mins = Math.round(seconds / 60);

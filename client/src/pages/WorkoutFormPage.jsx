@@ -39,6 +39,7 @@ export function WorkoutFormPage() {
   const [showActivityPicker, setShowActivityPicker] = useState(false);
   const [title, setTitle] = useState('');
   const [scheduledDate, setScheduledDate] = useState(searchParams.get('date') || toISODate(new Date()));
+  const [startTime, setStartTime] = useState('');
   const [plannedMinutes, setPlannedMinutes] = useState('');
   const [actualMinutes, setActualMinutes] = useState('');
   const [notes, setNotes] = useState('');
@@ -64,6 +65,7 @@ export function WorkoutFormPage() {
         setActivityType(w.details?.activityType || '');
         setTitle(w.title);
         setScheduledDate(w.scheduledDate);
+        setStartTime(w.details?.startTime || '');
         setPlannedMinutes(secondsToMinutesStr(w.plannedDurationSeconds));
         setActualMinutes(secondsToMinutesStr(w.actualDurationSeconds));
         setNotes(w.notes || '');
@@ -101,6 +103,8 @@ export function WorkoutFormPage() {
     if (!rest) {
       if (activityType) details.activityType = activityType;
       else delete details.activityType;
+      if (startTime) details.startTime = startTime;
+      else delete details.startTime;
 
       if (!isCompleted) {
         if (distance) {
@@ -273,6 +277,17 @@ export function WorkoutFormPage() {
               disabled={isSynced}
             />
           </label>
+          {!isRest && (
+            <label>
+              Start time
+              <input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                disabled={isSynced}
+              />
+            </label>
+          )}
           {!isRest && (
             <label>
               Planned (min)
