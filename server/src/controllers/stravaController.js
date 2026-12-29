@@ -123,6 +123,49 @@ function metersToDistanceLabel(sport, meters) {
   return `${km.toFixed(1)}km`;
 }
 
+// When the activity happened: startTime is the clock time where it took place
+// ("14:05"), startAt is the exact moment, for calendars in other time zones.
+function startDetails(activity) {
+  const local = activity.start_date_local || activity.start_date;
+  return {
+    startTime: local.slice(11, 16),
+    startAt: activity.start_date,
+    ...(activity.elapsed_time ? { elapsedSeconds: activity.elapsed_time } : {}),
+  };
+}
+
+// Activities synced before start times were stored don't have one. Fetch
+// them again once and add only the time, leaving everything else as it is.
+async function backfillStartTimes(userId, accessToken) {
+  const missing = await pool.query(
+    `SELECT MIN(scheduled_date)::text AS date FROM workouts
+     WHERE user_id = $1 AND strava_activity_id IS NOT NULL AND NOT (details ? 'startAt')`,
+    [userId]
+  );
+  const from = missing.rows[0]?.date;
+  if (!from) return;
+
+  // A day early, because scheduled_date is local and Strava filters by UTC.
+  const activities = await fetchActivities(accessToken, { after: utcDate(addUtcDays(from, -1)) });
+  for (const activity of activities) {
+    await pool.query(
+      `UPDATE workouts SET details = details || $1::jsonb
+       WHERE user_id = $2 AND strava_activity_id = $3 AND NOT (details ? 'startAt')`,
+      [JSON.stringify(startDetails(activity)), userId, String(activity.id)]
+    );
+  }
+
+  // Anything left is no longer on Strava. Mark it so we don't look again.
+  const oldestReached = activities.length < 2000;
+  if (oldestReached) {
+    await pool.query(
+      `UPDATE workouts SET details = details || '{"startAt": null}'::jsonb
+       WHERE user_id = $1 AND strava_activity_id IS NOT NULL AND NOT (details ? 'startAt')`,
+      [userId]
+    );
+  }
+}
+
 async function importActivities(userId, activities) {
   for (const activity of activities) {
     const { sport, activityType } = mapStravaSportType(activity.sport_type || activity.type);
@@ -130,7 +173,7 @@ async function importActivities(userId, activities) {
     const scheduledDate = (activity.start_date_local || activity.start_date).slice(0, 10);
     const distance = metersToDistanceLabel(sport, activity.distance);
 
-    const details = { activityType, tss, ...(distance ? { distance } : {}) };
+    const details = { activityType, tss, ...startDetails(activity), ...(distance ? { distance } : {}) };
 
     // Matching against a planned workout only makes sense for an activity
     // this app hasn't seen before — if it's already synced (e.g. a re-sync
@@ -281,6 +324,11 @@ export async function sync(req, res) {
 
   const activities = await fetchActivities(accessToken, { after: new Date(after) });
   await importActivities(req.userId, activities);
+  try {
+    await backfillStartTimes(req.userId, accessToken);
+  } catch (err) {
+    console.error('Could not add start times to older activities', err);
+  }
 
   let importedFrom = dateToISO(user.strava_history_after);
   if (!importedFrom && !latest.rows[0].date) {
