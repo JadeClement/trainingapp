@@ -12,6 +12,7 @@ import heartRateZonesRoutes from './routes/heartRateZonesRoutes.js';
 import coachRoutes from './routes/coachRoutes.js';
 import statsRoutes from './routes/statsRoutes.js';
 import racesRoutes from './routes/racesRoutes.js';
+import mcpRoutes from './routes/mcpRoutes.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ app.use('/api/heart-rate-zones', heartRateZonesRoutes);
 app.use('/api/coach', coachRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/races', racesRoutes);
+app.use('/api/mcp', mcpRoutes);
 
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(clientDist));
