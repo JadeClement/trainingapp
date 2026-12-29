@@ -37,6 +37,9 @@ Server runs on `http://localhost:4000` by default. Health check: `GET /api/healt
 - `POST /sync` — requires auth; pulls activities since the last synced workout (or the last 90 days on first sync), upserts them into `workouts` with `source=strava_synced`, recomputes `training_load`. Returns `{ synced: <count> }`.
 - `DELETE /disconnect` — requires auth; clears stored tokens. Previously synced workouts are left alone.
 
+### Claude connection (`/api/mcp/:secret`)
+A small MCP server so Claude can read and edit one athlete's schedule. Off unless `MCP_SECRET` (32+ characters) and `MCP_USER_EMAIL` are set. Add `https://<domain>/api/mcp/<MCP_SECRET>` as a custom connector in Claude. The URL works like a password: don't share or commit it, and change `MCP_SECRET` to cut off access. Tools: `get_training`, `sync_strava`, `add_workout`, `update_workout`, `delete_workout`.
+
 #### Registering a Strava API app
 
 1. Go to https://www.strava.com/settings/api and create an app (you'll need a Strava account — this is a one-time setup step you do yourself, not something to automate).
