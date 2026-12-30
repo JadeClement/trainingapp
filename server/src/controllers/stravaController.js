@@ -14,6 +14,9 @@ import { clearRestOnDate } from './workoutsController.js';
 
 const STATE_COOKIE = 'strava_oauth_state';
 const DEFAULT_SYNC_LOOKBACK_DAYS = 90;
+// How far behind the newest synced workout a normal sync also looks, for
+// activities that reached Strava late.
+const LATE_UPLOAD_DAYS = 7;
 const LOOKBACK_DAYS = new Set([90, 182, 365]);
 
 // GET /api/strava/connect — reached via a full-page navigation (not fetch),
@@ -166,6 +169,14 @@ async function backfillStartTimes(userId, accessToken) {
   }
 }
 
+// Strava numbers activities as they are uploaded, so an older activity with a
+// higher number than any we have was uploaded after the last sync. Anything
+// else from those days was already synced, and may since have been edited or
+// deleted here, so it is left alone.
+function isLateUpload(activity, lastId) {
+  return BigInt(activity.id) > BigInt(lastId || 0);
+}
+
 async function importActivities(userId, activities) {
   for (const activity of activities) {
     const { sport, activityType } = mapStravaSportType(activity.sport_type || activity.type);
@@ -279,9 +290,10 @@ export async function disconnect(req, res) {
 }
 
 // POST /api/strava/sync  body: { lookbackDays?: 90 | 182 | 365 }
-// Without lookbackDays this is the forward catch-up (new activities since
-// the latest synced workout). With it, pull a chunk *before* the current
-// history cursor, then rebuild CTL so Progress reflects the older TSS.
+// Without lookbackDays this is the forward catch-up: new activities since
+// the latest synced workout, plus any from the week before it that reached
+// Strava late. With it, pull a chunk *before* the current history cursor,
+// then rebuild CTL so Progress reflects the older TSS.
 export async function sync(req, res) {
   const result = await pool.query('SELECT * FROM users WHERE id = $1', [req.userId]);
   const user = result.rows[0];
@@ -315,14 +327,21 @@ export async function sync(req, res) {
   }
 
   const latest = await pool.query(
-    `SELECT MAX(scheduled_date) AS date FROM workouts WHERE user_id = $1 AND source = 'strava_synced'`,
+    `SELECT MAX(scheduled_date) AS date, MAX(strava_activity_id::bigint)::text AS last_id
+     FROM workouts WHERE user_id = $1 AND source = 'strava_synced'`,
     [req.userId]
   );
-  const after =
-    latest.rows[0].date ||
-    new Date(Date.now() - DEFAULT_SYNC_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const latestDate = dateToISO(latest.rows[0].date);
+  const after = latestDate
+    ? utcDate(latestDate)
+    : new Date(Date.now() - DEFAULT_SYNC_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
 
-  const activities = await fetchActivities(accessToken, { after: new Date(after) });
+  const fetched = await fetchActivities(accessToken, {
+    after: latestDate ? utcDate(addUtcDays(latestDate, -LATE_UPLOAD_DAYS)) : after,
+  });
+  const activities = latestDate
+    ? fetched.filter((a) => new Date(a.start_date) >= after || isLateUpload(a, latest.rows[0].last_id))
+    : fetched;
   await importActivities(req.userId, activities);
   try {
     await backfillStartTimes(req.userId, accessToken);
